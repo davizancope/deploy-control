@@ -5,7 +5,7 @@ const LINK_COLOR: Record<TimelineLink['kind'], string> = {
   fork: 'var(--muted)',
   merge: 'var(--production)',
   include: 'var(--ink-2)',
-  update: 'var(--ink-2)',
+  update: 'var(--ink)',
   stub: 'var(--ink-2)',
 }
 const BAR_COLOR: Record<TimelineLane['bars'][number]['state'], string> = {
@@ -92,17 +92,18 @@ export function BranchMap({
             ))}
             <line x1={t.todayX} x2={t.todayX} y1={0} y2={t.height} stroke="var(--ink)" strokeWidth="2" strokeDasharray="4 4" opacity="0.35" />
             {t.links.map((k) => (
-              <path
-                key={k.key}
-                d={k.d}
-                fill="none"
-                stroke={LINK_COLOR[k.kind]}
-                strokeWidth={linkActive(k) ? 3 : 2}
-                strokeLinecap="round"
-                strokeDasharray={k.kind === 'include' || k.kind === 'stub' ? '5 4' : k.kind === 'update' ? '1 5' : undefined}
-                markerEnd={k.arrow ? (k.kind === 'merge' ? 'url(#bm-head-merge)' : 'url(#bm-head-include)') : undefined}
-                opacity={linkOpacity(k)}
-              />
+              <g key={k.key} opacity={linkOpacity(k)}>
+                {k.kind === 'update' && <path d={k.d} fill="none" stroke="var(--pop-solid)" strokeWidth={8} strokeLinecap="round" />}
+                <path
+                  d={k.d}
+                  fill="none"
+                  stroke={LINK_COLOR[k.kind]}
+                  strokeWidth={k.kind === 'update' ? (linkActive(k) ? 3.5 : 2.5) : linkActive(k) ? 3 : 2}
+                  strokeLinecap="round"
+                  strokeDasharray={k.kind === 'include' || k.kind === 'stub' ? '5 4' : k.kind === 'update' ? '0.5 5' : undefined}
+                  markerEnd={k.arrow ? (k.kind === 'merge' ? 'url(#bm-head-merge)' : 'url(#bm-head-include)') : undefined}
+                />
+              </g>
             ))}
             {t.lanes.map((l) => {
               const isSelected = l.name === selected
@@ -113,9 +114,6 @@ export function BranchMap({
                     <rect key={`${b.x1}|${b.state}`} x={b.x1} y={l.y - (isSelected ? 3 : 2)} width={b.x2 - b.x1} height={isSelected ? 6 : 4} rx={2} fill={BAR_COLOR[b.state]} />
                   ))}
                   {l.prodX !== null && <circle cx={l.prodX} cy={l.y} r={5} fill="var(--production)" stroke="var(--pop)" strokeWidth="2" />}
-                  {l.updates.map((u) => (
-                    <path key={u.key} d={`M${u.x - 5} ${l.y} L${u.x} ${l.y - 5} L${u.x + 5} ${l.y} L${u.x} ${l.y + 5} Z`} fill="var(--pop)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
-                  ))}
                   {l.end === 'open' && <circle cx={l.xEnd} cy={l.y} r={6} fill="var(--pop)" stroke="var(--staging)" strokeWidth="2" />}
                   {l.end === 'covered' && <line x1={l.xEnd} x2={l.xEnd} y1={l.y - 6} y2={l.y + 6} stroke="var(--ink-2)" strokeWidth="2" strokeLinecap="round" />}
                   {l.end === 'unmerged-prod' && (
@@ -124,6 +122,9 @@ export function BranchMap({
                       <text x={l.xEnd} y={l.y + 4} textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--warn)">?</text>
                     </g>
                   )}
+                  {l.updates.map((u) => (
+                    <path key={u.key} d={`M${u.x - 6} ${l.y} L${u.x} ${l.y - 6} L${u.x + 6} ${l.y} L${u.x} ${l.y + 6} Z`} fill="var(--pop)" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" />
+                  ))}
                 </g>
               )
             })}

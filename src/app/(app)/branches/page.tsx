@@ -144,7 +144,7 @@ function Legend({ trunk }: { trunk: string }) {
         Incluída em outra branch
       </span>
       <span className="inline-flex items-center gap-2">
-        <svg width="28" height="12" aria-hidden="true"><path d="M1 6h14" stroke="var(--ink-2)" strokeWidth="2" strokeLinecap="round" strokeDasharray="1 5" /><path d="M23 1l5 5-5 5-5-5z" fill="var(--pop)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" /></svg>
+        <svg width="28" height="12" aria-hidden="true"><path d="M1 6h14" stroke="var(--ink)" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="0.5 5" /><path d="M23 1l5 5-5 5-5-5z" fill="var(--pop)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" /></svg>
         Recebeu código de outra branch (passe o mouse no losango)
       </span>
       <span className="inline-flex items-center gap-2">
