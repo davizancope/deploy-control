@@ -5,6 +5,7 @@ const LINK_COLOR: Record<TimelineLink['kind'], string> = {
   fork: 'var(--muted)',
   merge: 'var(--production)',
   include: 'var(--ink-2)',
+  update: 'var(--ink-2)',
   stub: 'var(--ink-2)',
 }
 const BAR_COLOR: Record<TimelineLane['bars'][number]['state'], string> = {
@@ -98,7 +99,7 @@ export function BranchMap({
                 stroke={LINK_COLOR[k.kind]}
                 strokeWidth={linkActive(k) ? 3 : 2}
                 strokeLinecap="round"
-                strokeDasharray={k.kind === 'include' || k.kind === 'stub' ? '5 4' : undefined}
+                strokeDasharray={k.kind === 'include' || k.kind === 'stub' ? '5 4' : k.kind === 'update' ? '1 5' : undefined}
                 markerEnd={k.arrow ? (k.kind === 'merge' ? 'url(#bm-head-merge)' : 'url(#bm-head-include)') : undefined}
                 opacity={linkOpacity(k)}
               />
@@ -112,6 +113,9 @@ export function BranchMap({
                     <rect key={`${b.x1}|${b.state}`} x={b.x1} y={l.y - (isSelected ? 3 : 2)} width={b.x2 - b.x1} height={isSelected ? 6 : 4} rx={2} fill={BAR_COLOR[b.state]} />
                   ))}
                   {l.prodX !== null && <circle cx={l.prodX} cy={l.y} r={5} fill="var(--production)" stroke="var(--pop)" strokeWidth="2" />}
+                  {l.updates.map((u) => (
+                    <path key={u.key} d={`M${u.x - 5} ${l.y} L${u.x} ${l.y - 5} L${u.x + 5} ${l.y} L${u.x} ${l.y + 5} Z`} fill="var(--pop)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
+                  ))}
                   {l.end === 'open' && <circle cx={l.xEnd} cy={l.y} r={6} fill="var(--pop)" stroke="var(--staging)" strokeWidth="2" />}
                   {l.end === 'covered' && <line x1={l.xEnd} x2={l.xEnd} y1={l.y - 6} y2={l.y + 6} stroke="var(--ink-2)" strokeWidth="2" strokeLinecap="round" />}
                   {l.end === 'unmerged-prod' && (
@@ -139,6 +143,9 @@ export function BranchMap({
                 className="absolute block"
                 style={{ left: l.xStart, top: l.y - 8, width: Math.max(l.xEnd - l.xStart, 14), height: 16 }}
               />
+              {l.updates.map((u) => (
+                <Link key={u.key} href={hrefFor(l.name)} aria-hidden="true" tabIndex={-1} title={u.text} className="absolute z-10 block" style={{ left: u.x - 8, top: l.y - 9, width: 16, height: 18 }} />
+              ))}
               <Link
                 href={hrefFor(l.name)}
                 title={l.title}

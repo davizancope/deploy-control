@@ -26,8 +26,8 @@ export type BranchNode = {
   merges: BranchMerge[]
 }
 
-/** `on` é a data do primeiro deploy de `to` que citou a ligação; serve de data de fork (origin) ou de inclusão (merge). */
-export type BranchEdge = { from: string; to: string; kind: 'origin' | 'merge'; on: string }
+/** `on` é a data do primeiro deploy de `to` que citou a ligação (`deployId` e `codeVersion` são desse deploy); `update` marca o que chegou em `to` depois do fork: todo merge e toda origem que não é a primeira. */
+export type BranchEdge = { from: string; to: string; kind: 'origin' | 'merge'; on: string; deployId: string; codeVersion: string; update: boolean }
 
 export type BranchGraph = {
   nodes: Map<string, BranchNode>
@@ -54,13 +54,16 @@ export function buildBranchGraph(deploys: BranchDeploy[], merges: BranchMerge[] 
     }
     return n
   }
-  const link = (from: string, to: string, kind: BranchEdge['kind'], on: string) => {
+  const forked = new Set<string>()
+  const link = (from: string, to: string, kind: BranchEdge['kind'], d: BranchDeploy) => {
     const key = `${kind}|${from}|${to}`
     if (from === to || edgeKeys.has(key)) return
     edgeKeys.add(key)
     touch(from)
     touch(to)
-    edges.push({ from, to, kind, on })
+    const update = kind === 'merge' || forked.has(to)
+    if (kind === 'origin') forked.add(to)
+    edges.push({ from, to, kind, on: d.deployed_on, deployId: d.id, codeVersion: d.code_version, update })
   }
 
   const ordered = [...deploys].sort((a, b) => a.deployed_on.localeCompare(b.deployed_on) || a.id.localeCompare(b.id))
@@ -73,10 +76,10 @@ export function buildBranchGraph(deploys: BranchDeploy[], merges: BranchMerge[] 
     node.lastDeployedOn = d.deployed_on
     if (d.environment === 'production' && !node.firstProductionOn) node.firstProductionOn = d.deployed_on
     const source = d.source_branch?.trim()
-    if (source) link(source, branch, 'origin', d.deployed_on)
+    if (source) link(source, branch, 'origin', d)
     for (const m of d.merged_branches) {
       const merged = m.trim()
-      if (merged) link(merged, branch, 'merge', d.deployed_on)
+      if (merged) link(merged, branch, 'merge', d)
     }
   }
 
@@ -95,6 +98,31 @@ export function buildBranchGraph(deploys: BranchDeploy[], merges: BranchMerge[] 
   return { nodes, edges, orphans }
 }
 
+/**
+ * Ligações que trouxeram código de outras branches para esta depois do fork, da mais antiga à mais recente.
+ * @param graph Grafo já montado.
+ * @param name Branch que recebeu.
+ * @returns Arestas de origem extra e de merge que chegam em `name`.
+ */
+export function receivedUpdates(graph: BranchGraph, name: string): BranchEdge[] {
+  return graph.edges.filter((e) => e.to === name && e.update)
+}
+
+/**
+ * Separa as ligações de uma branch por papel, cada uma com a data e o deploy que a registrou.
+ * @param graph Grafo já montado.
+ * @param name Branch consultada.
+ * @returns `bornOf` (de onde nasceu), `updates` (o que recebeu depois), `spawned` (as que nasceram dela) e `sent` (onde foi incluída depois).
+ */
+export function branchRelations(graph: BranchGraph, name: string): { bornOf: BranchEdge[]; updates: BranchEdge[]; spawned: BranchEdge[]; sent: BranchEdge[] } {
+  return {
+    bornOf: graph.edges.filter((e) => e.to === name && !e.update),
+    updates: receivedUpdates(graph, name),
+    spawned: graph.edges.filter((e) => e.from === name && e.kind === 'origin' && !e.update),
+    sent: graph.edges.filter((e) => e.from === name && e.update),
+  }
+}
+
 export const HEADER_H = 64
 export const LANE_H = 60
 const X0 = 100
@@ -108,6 +136,8 @@ const UNMERGED_DAYS = 14
 export type TimelineState = 'staging' | 'production' | 'none'
 export type TimelineEnd = 'merged' | 'included' | 'stub' | 'open' | 'unmerged-prod' | 'covered' | 'cited'
 export type TimelineBar = { x1: number; x2: number; state: TimelineState }
+/** Marca de atualização numa raia: `x` é a data em que a branch recebeu código de outras e `text` diz de quais. */
+export type TimelineUpdate = { key: string; x: number; text: string }
 export type TimelineLane = {
   name: string
   type: DeployType | null
@@ -121,9 +151,10 @@ export type TimelineLane = {
   end: TimelineEnd
   label: { x: number; y: number; width: number }
   inProduction: boolean
+  updates: TimelineUpdate[]
   title: string
 }
-export type TimelineLink = { key: string; kind: 'fork' | 'merge' | 'include' | 'stub'; lane: string; target: string; d: string; arrow: boolean }
+export type TimelineLink = { key: string; kind: 'fork' | 'merge' | 'include' | 'update' | 'stub'; lane: string; target: string; d: string; arrow: boolean }
 export type TimelineStub = { key: string; lane: string; x: number; y: number; text: string }
 /** `level` 0 é a linha de baixo do cabeçalho; 1 é a de cima, usada quando o rótulo vizinho está perto demais. */
 export type TimelineMerge = { key: string; branch: string; x: number; label: string; showLabel: boolean; level: 0 | 1 }
@@ -463,6 +494,7 @@ export function layoutBranchTimeline(graph: BranchGraph, opts: { today: string; 
   const stubs: TimelineStub[] = []
   const merges: TimelineMerge[] = []
   const forks: TimelineFork[] = []
+  const marks = new Map<string, TimelineUpdate[]>()
   const crossings: Array<{ lo: number; hi: number; at: (y: number) => number }> = []
 
   for (const n of names) {
@@ -499,6 +531,25 @@ export function layoutBranchTimeline(graph: BranchGraph, opts: { today: string; 
       crossings.push({ lo: Math.min(y, ty), hi: Math.max(y, ty), at })
       if (l.kind === 'trunk') merges.push({ key: `node|${n}`, branch: n, x: x(l.on), label: `${l.on.slice(8, 10)}/${l.on.slice(5, 7)}`, showLabel: true, level: 0 })
     }
+
+    // Cada vez que a branch recebeu código de outra vira uma marca na raia; a origem extra que é raia ganha também a seta (o merge já tem a dele, saindo da branch incluída).
+    const received = new Map<string, string[]>()
+    for (const e of receivedUpdates(graph, n)) {
+      const src = isTrunk(e.from) ? trunk : e.from
+      if (src === p) continue
+      received.set(e.on, [...(received.get(e.on) ?? []), src])
+      if (e.kind !== 'origin' || (src !== trunk && !inSet.has(src))) continue
+      const sy = src === trunk ? 0 : yOf(src)
+      if (Math.abs(sy - y) < 1) continue
+      const sp = src === trunk ? null : plans.get(src)!
+      const bx = Math.max(x(e.on), pl.xs)
+      const ax = sp ? Math.min(Math.max(bx, sp.xs), sp.barEnd) : bx
+      const yEnd = y + (sy < y ? -6 : 6)
+      const ym = (sy + yEnd) / 2
+      links.push({ key: `update|${src}|${n}`, kind: 'update', lane: src, target: n, d: `M${ax} ${sy} C${ax} ${ym} ${bx} ${ym} ${bx} ${yEnd}`, arrow: true })
+      crossings.push({ lo: Math.min(sy, y), hi: Math.max(sy, y), at: (yy) => verticalSAtY(ax, sy, bx, yEnd, ym, yy) })
+    }
+    marks.set(n, [...received].map(([on, from]) => ({ key: `${n}|${on}`, x: Math.max(x(on), pl.xs), text: `${formatDate(on, false)}: recebeu ${[...new Set(from)].join(', ')}` })))
   }
 
   for (const cr of crossings) {
@@ -550,6 +601,7 @@ export function layoutBranchTimeline(graph: BranchGraph, opts: { today: string; 
       if (node.firstProductionOn) parts.push(`em produção desde ${formatDate(node.firstProductionOn)}`)
       else if (node.deploys.length > 0) parts.push('só em staging')
       for (const l of pl.links) parts.push(`${l.kind === 'include' ? 'incluída em' : 'mesclada em'} ${l.target}, ${formatDate(l.on)}`)
+      for (const u of marks.get(n) ?? []) parts.push(u.text)
       if (pl.end === 'covered') parts.push(`sem merge próprio: coberta pelo merge de ${pl.coveredBy} na ${trunk}`)
       if (pl.end === 'unmerged-prod') parts.push(`sem merge registrado há mais de ${UNMERGED_DAYS} dias em produção`)
       return {
@@ -565,6 +617,7 @@ export function layoutBranchTimeline(graph: BranchGraph, opts: { today: string; 
         end: pl.end,
         label: { x: pl.label.x, y: y - 9, width: pl.label.width },
         inProduction: node.firstProductionOn !== null,
+        updates: marks.get(n) ?? [],
         title: parts.length > 0 ? `${n}: ${parts.join('; ')}` : n,
       }
     })

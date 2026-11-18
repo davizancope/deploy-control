@@ -4,7 +4,7 @@ import { AutoSubmitSelect } from '@/components/auto-submit-select'
 import { BranchMap } from '@/components/charts/branch-map'
 import { Icon } from '@/components/icons'
 import { EnvMark, TypeBadge, TypeMark } from '@/components/ui'
-import { buildBranchGraph, layoutBranchTimeline, type BranchDeploy, type BranchGraph, type BranchMerge, type BranchNode } from '@/lib/branch-graph'
+import { branchRelations, buildBranchGraph, layoutBranchTimeline, type BranchDeploy, type BranchGraph, type BranchMerge, type BranchNode } from '@/lib/branch-graph'
 import { fetchAllPages, listProjects } from '@/lib/data'
 import { addDays, formatDate, plural } from '@/lib/format'
 import { todayIso } from '@/lib/parse/dates'
@@ -144,6 +144,10 @@ function Legend({ trunk }: { trunk: string }) {
         Incluída em outra branch
       </span>
       <span className="inline-flex items-center gap-2">
+        <svg width="28" height="12" aria-hidden="true"><path d="M1 6h14" stroke="var(--ink-2)" strokeWidth="2" strokeLinecap="round" strokeDasharray="1 5" /><path d="M23 1l5 5-5 5-5-5z" fill="var(--pop)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" /></svg>
+        Recebeu código de outra branch (passe o mouse no losango)
+      </span>
+      <span className="inline-flex items-center gap-2">
         <svg width="14" height="14" aria-hidden="true"><path d="M7 2v10" stroke="var(--ink-2)" strokeWidth="2" strokeLinecap="round" /></svg>
         Sem merge próprio, coberta por uma filha
       </span>
@@ -178,13 +182,7 @@ function BranchDetail({
   canWrite: boolean
   today: string
 }) {
-  const rel = (pick: (e: BranchGraph['edges'][number]) => boolean, side: 'from' | 'to') => graph.edges.filter(pick).map((e) => e[side])
-  const groups = [
-    { title: 'Nasceu de', items: rel((e) => e.to === node.name && e.kind === 'origin', 'from') },
-    { title: 'Recebeu merge de', items: rel((e) => e.to === node.name && e.kind === 'merge', 'from') },
-    { title: 'Deu origem a', items: rel((e) => e.from === node.name && e.kind === 'origin', 'to') },
-    { title: 'Foi mesclada em', items: rel((e) => e.from === node.name && e.kind === 'merge', 'to') },
-  ].filter((g) => g.items.length > 0)
+  const { bornOf, updates, spawned, sent } = branchRelations(graph, node.name)
   const deploys = [...node.deploys].reverse()
   return (
     <section className="glass rounded-2xl p-5" aria-label={`Ciclo de vida de ${node.name}`}>
@@ -201,16 +199,10 @@ function BranchDetail({
             ? 'Ainda não foi para produção.'
             : 'Só foi citada como origem ou merge; sem deploy no período.'}
       </p>
-      {groups.map((g) => (
-        <div key={g.title} className="mb-4">
-          <h3 className="mb-1.5 text-sm font-semibold">{g.title}</h3>
-          <ul className="flex flex-wrap gap-1.5">
-            {g.items.map((b) => (
-              <li key={b}><Link href={hrefFor(b)} className="code inline-block rounded-xl border border-line bg-lift px-2 py-0.5 text-sm hover:border-ink">{b}</Link></li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      <EdgeList title="Nasceu de" edges={bornOf} side="from" hrefFor={hrefFor} />
+      <EdgeList title="Atualizada com" edges={updates} side="from" hrefFor={hrefFor} />
+      <EdgeList title="Deu origem a" edges={spawned} side="to" hrefFor={hrefFor} />
+      <EdgeList title="Incluída em" edges={sent} side="to" hrefFor={hrefFor} />
       {(node.merges.length > 0 || (canWrite && node.deploys.length > 0)) && (
         <div className="mb-4">
           <h3 className="mb-1.5 text-sm font-semibold">Na {trunk}</h3>
@@ -254,6 +246,34 @@ function BranchDetail({
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * Lista de ligações de uma branch: a outra ponta, o dia e o deploy que registrou a ligação.
+ * @param props.title Título do grupo; o grupo some quando não há ligações.
+ * @param props.edges Ligações do grupo, da mais antiga à mais recente.
+ * @param props.side Ponta da ligação que é mostrada: `from` (quem deu) ou `to` (quem recebeu).
+ * @param props.hrefFor Link de cada branch.
+ * @returns Seção do painel, ou nada quando a lista está vazia.
+ */
+function EdgeList({ title, edges, side, hrefFor }: { title: string; edges: BranchGraph['edges']; side: 'from' | 'to'; hrefFor: (b: string) => string }) {
+  if (edges.length === 0) return null
+  return (
+    <div className="mb-4">
+      <h3 className="mb-1.5 text-sm font-semibold">{title}{edges.length > 1 && <span className="ml-1.5 font-normal text-muted">{edges.length}</span>}</h3>
+      <ul className="space-y-2">
+        {edges.map((e) => (
+          <li key={`${e.kind}|${e.from}|${e.to}`}>
+            <Link href={hrefFor(e[side])} className="code inline-block max-w-full rounded-xl border border-line bg-lift px-2 py-0.5 text-sm break-all hover:border-ink">{e[side]}</Link>
+            <span className="mt-0.5 block text-xs text-muted">
+              {formatDate(e.on)}, {e.kind === 'merge' ? 'incluída no deploy' : 'origem informada no deploy'}{' '}
+              <Link href={`/deploys/${e.deployId}`} className="code hover:underline">{e.codeVersion}</Link>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

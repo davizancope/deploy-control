@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildBranchGraph, detectTrunk, layoutBranchTimeline, type BranchDeploy, type BranchMerge } from './branch-graph'
+import { branchRelations, buildBranchGraph, detectTrunk, layoutBranchTimeline, type BranchDeploy, type BranchMerge } from './branch-graph'
 
 const d = (id: string, branch: string | null, date: string, extra: Partial<BranchDeploy> = {}): BranchDeploy => ({
   id,
@@ -23,8 +23,8 @@ describe('buildBranchGraph', () => {
       d('b', 'release/4.2.0', '2026-10-03', { source_branch: 'release/4.1.0', merged_branches: ['feature/x'], environment: 'production' }),
     ])
     expect(g.edges).toEqual([
-      { from: 'release/4.1.0', to: 'release/4.2.0', kind: 'origin', on: '2026-10-01' },
-      { from: 'feature/x', to: 'release/4.2.0', kind: 'merge', on: '2026-10-03' },
+      { from: 'release/4.1.0', to: 'release/4.2.0', kind: 'origin', on: '2026-10-01', deployId: 'a', codeVersion: 'a', update: false },
+      { from: 'feature/x', to: 'release/4.2.0', kind: 'merge', on: '2026-10-03', deployId: 'b', codeVersion: 'b', update: true },
     ])
     const n = g.nodes.get('release/4.2.0')!
     expect(n.deploys).toHaveLength(2)
@@ -322,5 +322,67 @@ describe('nome de raia cruzada por outra seta', () => {
     const t = layoutBranchTimeline(g, { today: '2026-11-18' })
     const lane = t.lanes.find((l) => l.name === 'pre-release/5.6.0')!
     expect(lane.label.x).toBeGreaterThan(t.todayX)
+  })
+})
+
+describe('atualizações recebidas', () => {
+  const graph = () =>
+    buildBranchGraph([
+      d('m1', 'main', '2026-10-01', { type: 'release', source_branch: 'main' }),
+      d('a1', 'release/1.9.0', '2026-11-03', { source_branch: 'main' }),
+      d('a2', 'release/1.9.0', '2026-11-10', { source_branch: 'release/1.8.4' }),
+      d('a3', 'release/1.9.0', '2026-11-12', { source_branch: 'release/1.8.4', merged_branches: ['hotfix/1.8.2'] }),
+      d('h1', 'hotfix/1.8.2', '2026-11-05', { source_branch: 'main', type: 'hotfix' }),
+      d('r1', 'release/1.8.4', '2026-11-04', { source_branch: 'main' }),
+      d('n1', 'release/1.10.0', '2026-11-18', { source_branch: 'release/1.9.0' }),
+    ])
+
+  it('trata como fork só a primeira origem e como atualização o resto, com data e deploy', () => {
+    const rel = branchRelations(graph(), 'release/1.9.0')
+    expect(rel.bornOf.map((e) => e.from)).toEqual(['main'])
+    expect(rel.updates.map((e) => [e.from, e.on, e.deployId, e.kind])).toEqual([
+      ['release/1.8.4', '2026-11-10', 'a2', 'origin'],
+      ['hotfix/1.8.2', '2026-11-12', 'a3', 'merge'],
+    ])
+    expect(rel.spawned.map((e) => e.to)).toEqual(['release/1.10.0'])
+    expect(rel.sent).toEqual([])
+  })
+
+  it('mostra para onde a branch foi depois do fork', () => {
+    const rel = branchRelations(graph(), 'hotfix/1.8.2')
+    expect(rel.sent.map((e) => [e.to, e.on, e.codeVersion])).toEqual([['release/1.9.0', '2026-11-12', 'a3']])
+    expect(branchRelations(graph(), 'release/1.8.4').sent.map((e) => e.to)).toEqual(['release/1.9.0'])
+  })
+
+  it('marca a raia no dia da atualização e liga a origem extra por uma seta pontilhada', () => {
+    const t = layoutBranchTimeline(graph(), { today: '2026-11-18' })
+    const lane = t.lanes.find((l) => l.name === 'release/1.9.0')!
+    expect(lane.updates.map((u) => u.text)).toEqual(['10 nov: recebeu release/1.8.4', '12 nov: recebeu hotfix/1.8.2'])
+    expect(lane.updates[0].x).toBeLessThan(lane.updates[1].x)
+    expect(lane.title).toContain('10 nov: recebeu release/1.8.4')
+    const link = t.links.find((l) => l.kind === 'update')!
+    expect(link).toMatchObject({ lane: 'release/1.8.4', target: 'release/1.9.0', arrow: true })
+    expect(t.links.filter((l) => l.kind === 'update')).toHaveLength(1)
+  })
+
+  it('junta no mesmo losango o que chegou no mesmo dia', () => {
+    const t = layoutBranchTimeline(
+      buildBranchGraph([
+        d('a', 'x', '2026-11-01', { source_branch: 'main' }),
+        d('b', 'x', '2026-11-05', { source_branch: 'y', merged_branches: ['z'] }),
+        d('c', 'y', '2026-11-02', { source_branch: 'main' }),
+        d('e', 'z', '2026-11-02', { source_branch: 'main' }),
+      ]),
+      { today: '2026-11-18' },
+    )
+    const lane = t.lanes.find((l) => l.name === 'x')!
+    expect(lane.updates).toHaveLength(1)
+    expect(lane.updates[0].text).toBe('5 nov: recebeu y, z')
+  })
+
+  it('não marca raia que só tem o fork', () => {
+    const t = layoutBranchTimeline(scenario(), { today: TODAY })
+    expect(t.lanes.filter((l) => l.name !== 'release/4.2.0').every((l) => l.updates.length === 0)).toBe(true)
+    expect(t.links.some((l) => l.kind === 'update')).toBe(false)
   })
 })
