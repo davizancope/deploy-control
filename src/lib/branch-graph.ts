@@ -132,6 +132,7 @@ const HOP = 10
 const MIN_BAR = 5
 const LABEL_CHAR = 7.3
 const UNMERGED_DAYS = 14
+const UPDATE_SPAN = 40
 
 export type TimelineState = 'staging' | 'production' | 'none'
 export type TimelineEnd = 'merged' | 'included' | 'stub' | 'open' | 'unmerged-prod' | 'covered' | 'cited'
@@ -532,7 +533,7 @@ export function layoutBranchTimeline(graph: BranchGraph, opts: { today: string; 
       if (l.kind === 'trunk') merges.push({ key: `node|${n}`, branch: n, x: x(l.on), label: `${l.on.slice(8, 10)}/${l.on.slice(5, 7)}`, showLabel: true, level: 0 })
     }
 
-    // Cada vez que a branch recebeu código de outra vira uma marca na raia; a origem extra que é raia ganha também a seta (o merge já tem a dele, saindo da branch incluída).
+    // Cada vez que a branch recebeu código de outra vira um losango na raia; a origem extra que é raia ganha também a curva com seta e um ponto na origem (o merge já tem a seta dele, saindo da branch incluída).
     const received = new Map<string, string[]>()
     for (const e of receivedUpdates(graph, n)) {
       const src = isTrunk(e.from) ? trunk : e.from
@@ -542,12 +543,14 @@ export function layoutBranchTimeline(graph: BranchGraph, opts: { today: string; 
       const sy = src === trunk ? 0 : yOf(src)
       if (Math.abs(sy - y) < 1) continue
       const sp = src === trunk ? null : plans.get(src)!
+      // Sai da origem num ponto, sobe em S e entra por baixo (ou por cima) do losango da data, com a ponta fora da barra da raia.
       const bx = Math.max(x(e.on), pl.xs)
-      const ax = sp ? Math.min(Math.max(bx, sp.xs), sp.barEnd) : bx
-      const yEnd = y + (sy < y ? -6 : 6)
+      const x0 = Math.min(bx - 8, Math.max(bx - UPDATE_SPAN, sp ? sp.xs : 0))
+      const yEnd = y + (sy < y ? -7 : 7)
       const ym = (sy + yEnd) / 2
-      links.push({ key: `update|${src}|${n}`, kind: 'update', lane: src, target: n, d: `M${ax} ${sy} C${ax} ${ym} ${bx} ${ym} ${bx} ${yEnd}`, arrow: true })
-      crossings.push({ lo: Math.min(sy, y), hi: Math.max(sy, y), at: (yy) => verticalSAtY(ax, sy, bx, yEnd, ym, yy) })
+      links.push({ key: `update|${src}|${n}`, kind: 'update', lane: src, target: n, d: `M${x0} ${sy} C${x0} ${ym} ${bx} ${ym} ${bx} ${yEnd}`, arrow: true })
+      forks.push({ key: `updot|${src}|${n}`, lane: n, x: x0, y: sy })
+      crossings.push({ lo: Math.min(sy, y), hi: Math.max(sy, y), at: (yy) => verticalSAtY(x0, sy, bx, yEnd, ym, yy) })
     }
     marks.set(n, [...received].map(([on, from]) => ({ key: `${n}|${on}`, x: Math.max(x(on), pl.xs), text: `${formatDate(on, false)}: recebeu ${[...new Set(from)].join(', ')}` })))
   }

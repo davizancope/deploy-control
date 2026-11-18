@@ -5,7 +5,7 @@ const LINK_COLOR: Record<TimelineLink['kind'], string> = {
   fork: 'var(--muted)',
   merge: 'var(--production)',
   include: 'var(--ink-2)',
-  update: 'var(--ink)',
+  update: 'var(--ink-2)',
   stub: 'var(--ink-2)',
 }
 const BAR_COLOR: Record<TimelineLane['bars'][number]['state'], string> = {
@@ -92,18 +92,17 @@ export function BranchMap({
             ))}
             <line x1={t.todayX} x2={t.todayX} y1={0} y2={t.height} stroke="var(--ink)" strokeWidth="2" strokeDasharray="4 4" opacity="0.35" />
             {t.links.map((k) => (
-              <g key={k.key} opacity={linkOpacity(k)}>
-                {k.kind === 'update' && <path d={k.d} fill="none" stroke="var(--pop-solid)" strokeWidth={8} strokeLinecap="round" />}
-                <path
-                  d={k.d}
-                  fill="none"
-                  stroke={LINK_COLOR[k.kind]}
-                  strokeWidth={k.kind === 'update' ? (linkActive(k) ? 3.5 : 2.5) : linkActive(k) ? 3 : 2}
-                  strokeLinecap="round"
-                  strokeDasharray={k.kind === 'include' || k.kind === 'stub' ? '5 4' : k.kind === 'update' ? '0.5 5' : undefined}
-                  markerEnd={k.arrow ? (k.kind === 'merge' ? 'url(#bm-head-merge)' : 'url(#bm-head-include)') : undefined}
-                />
-              </g>
+              <path
+                key={k.key}
+                d={k.d}
+                fill="none"
+                stroke={LINK_COLOR[k.kind]}
+                strokeWidth={linkActive(k) ? 3 : 2}
+                strokeLinecap="round"
+                strokeDasharray={k.kind === 'include' || k.kind === 'stub' ? '5 4' : undefined}
+                markerEnd={k.arrow ? (k.kind === 'merge' ? 'url(#bm-head-merge)' : 'url(#bm-head-include)') : undefined}
+                opacity={linkOpacity(k)}
+              />
             ))}
             {t.lanes.map((l) => {
               const isSelected = l.name === selected

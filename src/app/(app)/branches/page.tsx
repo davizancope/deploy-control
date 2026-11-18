@@ -144,8 +144,8 @@ function Legend({ trunk }: { trunk: string }) {
         Incluída em outra branch
       </span>
       <span className="inline-flex items-center gap-2">
-        <svg width="28" height="12" aria-hidden="true"><path d="M1 6h14" stroke="var(--ink)" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="0.5 5" /><path d="M23 1l5 5-5 5-5-5z" fill="var(--pop)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" /></svg>
-        Recebeu código de outra branch (passe o mouse no losango)
+        <svg width="40" height="20" aria-hidden="true"><circle cx="4" cy="17" r="2.5" fill="var(--muted)" /><path d="M4 17C4 10 30 18 30 14" fill="none" stroke="var(--ink-2)" strokeWidth="2" strokeLinecap="round" /><path d="M26.5 14.5L30 10l3.5 4.5z" fill="var(--ink-2)" /><path d="M30 0l5 5-5 5-5-5z" fill="var(--pop)" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" /></svg>
+        Atualizada com outra branch (losango na data, passe o mouse)
       </span>
       <span className="inline-flex items-center gap-2">
         <svg width="14" height="14" aria-hidden="true"><path d="M7 2v10" stroke="var(--ink-2)" strokeWidth="2" strokeLinecap="round" /></svg>

@@ -363,6 +363,10 @@ describe('atualizações recebidas', () => {
     const link = t.links.find((l) => l.kind === 'update')!
     expect(link).toMatchObject({ lane: 'release/1.8.4', target: 'release/1.9.0', arrow: true })
     expect(t.links.filter((l) => l.kind === 'update')).toHaveLength(1)
+    const [endX, endY] = link.d.match(/-?\d+(?:\.\d+)?/g)!.slice(-2).map(Number)
+    expect(Math.abs(endY - lane.y)).toBe(7)
+    expect(endX).toBe(lane.updates[0].x)
+    expect(t.forks.some((f) => f.key === 'updot|release/1.8.4|release/1.9.0' && f.lane === 'release/1.9.0')).toBe(true)
   })
 
   it('junta no mesmo losango o que chegou no mesmo dia', () => {
