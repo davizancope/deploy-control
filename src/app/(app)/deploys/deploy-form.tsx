@@ -49,6 +49,7 @@ export function DeployForm({
   const { state, onSubmit, pending } = useFormAction(saveDeploy)
   const [projectId, setProjectId] = useState(values.project_id)
   const [env, setEnv] = useState(values.environment)
+  const [deployedOn, setDeployedOn] = useState(values.deployed_on)
   const err = state.fieldErrors ?? {}
   const last = latest[projectId]
   const project = projects.find((p) => p.id === projectId)
@@ -95,7 +96,7 @@ export function DeployForm({
           </div>
           <div>
             <label className="label" htmlFor="deployed_on">Data do deploy</label>
-            <input className="field" id="deployed_on" name="deployed_on" type="date" defaultValue={values.deployed_on} required />
+            <input className="field" id="deployed_on" name="deployed_on" type="date" value={deployedOn} onChange={(e) => setDeployedOn(e.target.value)} required />
             <FieldError message={err.deployed_on} />
           </div>
         </div>
@@ -151,7 +152,7 @@ export function DeployForm({
       <hr className="border-line" />
       <fieldset className="space-y-5">
         <legend className="mb-4 text-lg font-semibold">O que foi junto</legend>
-        <ChangesEditor initial={values.changes} repoUrl={repo ?? null} jiraPrefix={project?.jira_project_prefix ?? null} known={known[projectId] ?? []} error={err.changes} />
+        <ChangesEditor initial={values.changes} repoUrl={repo ?? null} jiraPrefix={project?.jira_project_prefix ?? null} known={known[projectId] ?? []} deployedOn={deployedOn} error={err.changes} />
         <div className="grid gap-5 lg:grid-cols-2">
           <div>
             <label className="label" htmlFor="merged_branches">Branches incluídas</label>

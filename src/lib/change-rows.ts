@@ -1,11 +1,20 @@
 import { mergeLinks, pairColumns } from '@/lib/parse/changes'
 import { extractTokens } from '@/lib/parse/tokens'
-import type { LinkedCommit, LinkedPr, PrMetadata } from '@/lib/types'
+import type { AddedOn, LinkedCommit, LinkedPr, PrMetadata } from '@/lib/types'
 
-/** Uma linha do formulário: o PR ou commit, as tasks dele e a descrição (obrigatória quando não há task); metadados só valem para PR. */
-export type ChangeRow = { ref: string; tasks: string; description: string; has_metadata?: boolean; metadata_path?: string }
+/** Uma linha do formulário: o PR ou commit, as tasks dele e a descrição (obrigatória quando não há task); metadados só valem para PR; added_on vazio = data automática. */
+export type ChangeRow = { ref: string; tasks: string; description: string; has_metadata?: boolean; metadata_path?: string; added_on?: string }
 
-export type ParsedRows = { pullRequests: Array<LinkedPr & PrMetadata>; commits: LinkedCommit[]; tasks: string[]; errors: string[] }
+export type ParsedRows = {
+  pullRequests: Array<LinkedPr & PrMetadata & AddedOn>
+  commits: Array<LinkedCommit & AddedOn>
+  tasks: string[]
+  /** Data informada nas linhas só de task (sem PR nem commit). */
+  taskAddedOn: Record<string, string>
+  errors: string[]
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 export const emptyRow = (): ChangeRow => ({ ref: '', tasks: '', description: '' })
 
@@ -14,12 +23,13 @@ export const emptyRow = (): ChangeRow => ({ ref: '', tasks: '', description: '' 
  * @param rows Linhas digitadas.
  * @param repoUrl Repositório do projeto, para aceitar o PR só pelo número.
  * @param jiraPrefix Prefixo do Jira do projeto, para aceitar a task só pelo número.
- * @returns PRs, commits, todas as tasks do deploy e erros por linha.
+ * @returns PRs, commits, todas as tasks do deploy, datas das linhas só de task e erros por linha.
  */
 export function parseChangeRows(rows: ChangeRow[], repoUrl: string | null, jiraPrefix: string | null = null): ParsedRows {
-  const pullRequests: Array<LinkedPr & PrMetadata> = []
-  const commits: LinkedCommit[] = []
+  const pullRequests: Array<LinkedPr & PrMetadata & AddedOn> = []
+  const commits: Array<LinkedCommit & AddedOn> = []
   const tasks: string[] = []
+  const taskAddedOn: Record<string, string> = {}
   const errors: string[] = []
 
   rows.forEach((row, i) => {
@@ -30,6 +40,12 @@ export function parseChangeRows(rows: ChangeRow[], repoUrl: string | null, jiraP
     const metadataPath = (row.metadata_path ?? '').trim().slice(0, 500) || null
     if (!ref && !taskText && !description) return
     const n = i + 1
+
+    let addedOn = (row.added_on ?? '').trim() || null
+    if (addedOn && !ISO_DATE.test(addedOn)) {
+      errors.push(`Linha ${n}: data de entrada inválida.`)
+      addedOn = null
+    }
 
     const t = extractTokens(taskText.replace(/[,;\s]+/g, '\n'), { jiraPrefix })
     const badTasks = [...t.notes.filter((x) => !/^sem task/i.test(x)), ...t.pullRequests.map((p) => p.url), ...t.commits.map((c) => c.sha)]
@@ -43,6 +59,7 @@ export function parseChangeRows(rows: ChangeRow[], repoUrl: string | null, jiraP
     if (!ref) {
       if (!keys.length) errors.push(`Linha ${n}: informe o PR, o commit ou a task.`)
       if (wantsMetadata) errors.push(`Linha ${n}: metadados são do PR. Informe o PR ou desmarque a opção.`)
+      if (addedOn) for (const k of keys) taskAddedOn[k] = taskAddedOn[k] && taskAddedOn[k] < addedOn ? taskAddedOn[k] : addedOn
       return
     }
 
@@ -69,7 +86,7 @@ export function parseChangeRows(rows: ChangeRow[], repoUrl: string | null, jiraP
       return
     }
 
-    const link = { tasks: keys, no_task: keys.length === 0, description }
+    const link = { tasks: keys, no_task: keys.length === 0, description, added_on: addedOn }
     const metadata: PrMetadata = { has_metadata_import: wantsMetadata, metadata_import_path: wantsMetadata ? metadataPath : null }
     pullRequests.push(...r.pullRequests.map((p) => ({ ...p, ...link, ...metadata, tasks: [...keys] })))
     commits.push(...r.commits.map((c) => ({ ...c, ...link, tasks: [...keys] })))
@@ -79,12 +96,36 @@ export function parseChangeRows(rows: ChangeRow[], repoUrl: string | null, jiraP
   const marked = new Map<string, PrMetadata>()
   for (const p of pullRequests) if (p.has_metadata_import && !marked.has(p.url)) marked.set(p.url, { has_metadata_import: true, metadata_import_path: p.metadata_import_path })
 
+  // Repetido em duas linhas, o item fica com a data mais antiga informada.
+  const prDates = earliestDates(pullRequests, (p) => p.url)
+  const commitDates = earliestDates(commits, (c) => c.sha)
+
   return {
-    pullRequests: mergeLinks(pullRequests, (p) => p.url).map((p) => ({ ...p, ...(marked.get(p.url) ?? { has_metadata_import: false, metadata_import_path: null }) })),
-    commits: mergeLinks(commits, (c) => c.sha),
+    pullRequests: mergeLinks(pullRequests, (p) => p.url).map((p) => ({
+      ...p,
+      ...(marked.get(p.url) ?? { has_metadata_import: false, metadata_import_path: null }),
+      added_on: prDates.get(p.url) ?? null,
+    })),
+    commits: mergeLinks(commits, (c) => c.sha).map((c) => ({ ...c, added_on: commitDates.get(c.sha) ?? null })),
     tasks: [...new Set(tasks)],
+    taskAddedOn,
     errors,
   }
+}
+
+/**
+ * Data mais antiga informada para cada item.
+ * @param items Itens com data opcional.
+ * @param key Identidade do item.
+ * @returns Mapa identidade → data; itens sem data ficam de fora.
+ */
+function earliestDates<T extends AddedOn>(items: T[], key: (t: T) => string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const item of items) {
+    const prev = out.get(key(item))
+    if (item.added_on && (!prev || item.added_on < prev)) out.set(key(item), item.added_on)
+  }
+  return out
 }
 
 /**

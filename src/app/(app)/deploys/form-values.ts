@@ -57,13 +57,13 @@ export function rowsFromDeploy(d: DeployDetail): ChangeRow[] {
   const rows: ChangeRow[] = []
   for (const p of d.pull_requests) {
     p.tasks.forEach((t) => covered.add(t))
-    rows.push({ ref: p.url, tasks: p.tasks.join(' '), description: p.description ?? '', has_metadata: p.has_metadata_import, metadata_path: p.metadata_import_path ?? '' })
+    rows.push({ ref: p.url, tasks: p.tasks.join(' '), description: p.description ?? '', has_metadata: p.has_metadata_import, metadata_path: p.metadata_import_path ?? '', added_on: p.added_on })
   }
   for (const c of d.commits) {
     c.tasks.forEach((t) => covered.add(t))
-    rows.push({ ref: c.cherry_pick ? `cherry pick ${c.sha}` : c.sha, tasks: c.tasks.join(' '), description: c.description ?? '' })
+    rows.push({ ref: c.cherry_pick ? `cherry pick ${c.sha}` : c.sha, tasks: c.tasks.join(' '), description: c.description ?? '', added_on: c.added_on })
   }
   const branchKeys = new Set(d.merged_branches.flatMap((b) => b.match(/[A-Z][A-Z0-9]{1,19}-\d{1,7}/g) ?? []))
-  for (const t of d.tasks) if (!covered.has(t) && !branchKeys.has(t)) rows.push({ ref: '', tasks: t, description: '' })
+  for (const t of d.tasks) if (!covered.has(t) && !branchKeys.has(t)) rows.push({ ref: '', tasks: t, description: '', added_on: d.task_added_on[t] ?? '' })
   return rows.length ? rows : [emptyRow()]
 }

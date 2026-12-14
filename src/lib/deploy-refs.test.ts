@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupPrsByTask, type RefPr } from './deploy-refs'
+import { groupPrsByDate, groupPrsByTask, type RefPr } from './deploy-refs'
 
 const pr = (id: string, tasks: string[], no_task = false): RefPr => ({ id, url: `https://git.example.com/pr/${id}`, number: Number(id), description: null, no_task, tasks })
 
@@ -29,5 +29,21 @@ describe('groupPrsByTask', () => {
     const g = groupPrsByTask(['A-1'], [pr('1', ['B-9'])])
     expect(g.byTask[0].prs).toEqual([])
     expect(g.pending.map((p) => p.id)).toEqual(['1'])
+  })
+})
+
+describe('groupPrsByDate', () => {
+  const dated = (id: string, added_on?: string): RefPr => ({ id, url: `https://git.example.com/pr/${id}`, number: Number(id), description: null, no_task: false, tasks: ['A-1'], added_on })
+
+  it('uma linha por dia, do mais antigo ao mais novo', () => {
+    const g = groupPrsByDate([dated('3', '2026-11-24'), dated('1', '2026-11-18'), dated('2', '2026-11-18')])
+    expect(g.map((l) => [l.on, l.prs.map((p) => p.id)])).toEqual([
+      ['2026-11-18', ['1', '2']],
+      ['2026-11-24', ['3']],
+    ])
+  })
+
+  it('task sem PR fica numa linha com a data dela', () => {
+    expect(groupPrsByDate([], '2026-11-18')).toEqual([{ on: '2026-11-18', prs: [] }])
   })
 })

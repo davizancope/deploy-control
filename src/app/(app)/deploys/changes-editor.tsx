@@ -11,6 +11,7 @@ import type { KnownLink } from '@/lib/data'
  * @param props.repoUrl Repositório do projeto (habilita PR só pelo número).
  * @param props.jiraPrefix Prefixo do Jira do projeto (habilita a task só pelo número).
  * @param props.known PRs e commits já vinculados no projeto, para completar a task sozinho.
+ * @param props.deployedOn Data do deploy no formulário; linhas nessa data acompanham quando ela muda.
  * @param props.error Erros por linha vindos do servidor.
  * @returns Editor com campo oculto "changes" em JSON.
  */
@@ -19,15 +20,24 @@ export function ChangesEditor({
   repoUrl,
   jiraPrefix,
   known,
+  deployedOn,
   error,
 }: {
   initial: ChangeRow[]
   repoUrl: string | null
   jiraPrefix: string | null
   known: KnownLink[]
+  deployedOn: string
   error?: string
 }) {
   const [rows, setRows] = useState<ChangeRow[]>(initial.length ? initial.map((r) => shorten(r, repoUrl)) : [emptyRow()])
+  const [seenDeployedOn, setSeenDeployedOn] = useState(deployedOn)
+
+  // Linhas que estavam na data do deploy acompanham a data quando ela muda.
+  if (deployedOn !== seenDeployedOn && ISO_DATE.test(deployedOn)) {
+    setSeenDeployedOn(deployedOn)
+    if (ISO_DATE.test(seenDeployedOn)) setRows((rs) => rs.map((r) => (r.added_on === seenDeployedOn ? { ...r, added_on: deployedOn } : r)))
+  }
   const [pasteTasks, setPasteTasks] = useState('')
   const [pasteRefs, setPasteRefs] = useState('')
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -82,10 +92,11 @@ export function ChangesEditor({
   return (
     <div className="group/changes">
       <input type="hidden" name="changes" value={JSON.stringify(rows)} />
-      <div className="hidden gap-3 px-1 pb-1.5 text-sm font-medium text-ink-2 md:grid md:grid-cols-[1.3fr_1fr_1.3fr_4.5rem_2.25rem]">
+      <div className="hidden gap-3 px-1 pb-1.5 text-sm font-medium text-ink-2 md:grid md:grid-cols-[1.3fr_1fr_1.3fr_9.5rem_4.5rem_2.25rem]">
         <span>PR ou commit</span>
         <span>Task</span>
         <span>Descrição</span>
+        <span>Entrou em</span>
         <span className="text-center">Metadados</span>
         <span />
       </div>
@@ -93,7 +104,7 @@ export function ChangesEditor({
         {rows.map((row, i) => {
           const noTask = row.ref.trim() !== '' && row.tasks.trim() === ''
           return (
-            <li key={i} className="grid gap-2 rounded-xl bg-sunken p-3 md:grid-cols-[1.3fr_1fr_1.3fr_4.5rem_2.25rem] md:items-start md:gap-3 md:border-0 md:bg-transparent md:p-0">
+            <li key={i} className="grid gap-2 rounded-xl bg-sunken p-3 md:grid-cols-[1.3fr_1fr_1.3fr_9.5rem_4.5rem_2.25rem] md:items-start md:gap-3 md:border-0 md:bg-transparent md:p-0">
               <label className="sr-only" htmlFor={`ref-${i}`}>PR ou commit da linha {i + 1}</label>
               <input
                 id={`ref-${i}`}
@@ -130,6 +141,16 @@ export function ChangesEditor({
                 onChange={(e) => update(i, { description: e.target.value })}
                 onKeyDown={(e) => onGridKeyDown(e, i, 2)}
               />
+              <label className="flex items-center gap-2 text-sm text-ink-2 md:block">
+                <span className="shrink-0 md:sr-only">Entrou em<span className="sr-only"> (linha {i + 1})</span></span>
+                <input
+                  type="date"
+                  className="field"
+                  value={row.added_on ?? ''}
+                  title="Em branco: data automática"
+                  onChange={(e) => update(i, { added_on: e.target.value })}
+                />
+              </label>
               <label className="flex min-h-10 items-center gap-2 text-sm text-ink-2 md:justify-center">
                 <input
                   type="checkbox"
@@ -192,6 +213,7 @@ export function ChangesEditor({
       <p className="mt-2 text-sm text-muted">
         Cada PR ou commit precisa de uma task. Sem task, escreva na descrição o que mudou. Task sem PR pode ficar com o primeiro campo vazio.
         Marque Metadados no PR que leva data para importar e informe o caminho do import.
+        Entrou em: em branco, vale a data do deploy, ou hoje quando a linha entra num deploy já registrado. Data anterior ao deploy indica que já tinha subido antes.
       </p>
 
       {pasteOpen && (
@@ -217,6 +239,7 @@ export function ChangesEditor({
 }
 
 const COLS = 3
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 /**
  * Tecla desenhada como botão, para dicas de atalho.

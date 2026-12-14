@@ -32,6 +32,18 @@ export function formatDayHeading(iso: string): string {
 }
 
 /**
+ * Explica a data em que um PR, commit ou task subiu em relação ao deploy.
+ * @param on Data em que o item subiu.
+ * @param deployedOn Data do deploy.
+ * @returns Texto curto para title.
+ */
+export function entryTitle(on: string, deployedOn: string): string {
+  if (on > deployedOn) return `Entrou na versão em ${formatDate(on)}, depois do deploy`
+  if (on < deployedOn) return `Já tinha subido em ${formatDate(on)}, antes desta versão`
+  return `Subiu com o deploy, em ${formatDate(on)}`
+}
+
+/**
  * Dias corridos entre duas datas ISO.
  * @param from Data inicial.
  * @param to Data final.
