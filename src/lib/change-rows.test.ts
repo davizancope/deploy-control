@@ -17,8 +17,8 @@ describe('parseChangeRows', () => {
     )
     expect(r.errors).toEqual([])
     expect(r.pullRequests).toEqual([
-      { url: `${repo}/pull-requests/988`, number: 988, tasks: [], no_task: true, description: 'Dashboard', has_metadata_import: false, metadata_import_path: null },
-      { url: `${repo}/pull-requests/986`, number: 986, tasks: ['WW-183'], no_task: false, description: null, has_metadata_import: false, metadata_import_path: null },
+      { url: `${repo}/pull-requests/988`, number: 988, tasks: [], no_task: true, description: 'Dashboard', has_metadata_import: false, metadata_import_path: null, added_on: null },
+      { url: `${repo}/pull-requests/986`, number: 986, tasks: ['WW-183'], no_task: false, description: null, has_metadata_import: false, metadata_import_path: null, added_on: null },
     ])
     expect(r.commits[0]).toMatchObject({ sha: 'c778034', cherry_pick: true, tasks: ['WW-183', 'WW-185'] })
     expect(r.tasks).toEqual(['WW-183', 'WW-185', 'WW-200'])
@@ -43,6 +43,44 @@ describe('parseChangeRows', () => {
   it('recusa número de PR sem repositório e task inválida', () => {
     expect(parseChangeRows([{ ref: '988', tasks: 'AB-1', description: '' }], null).errors[0]).toMatch(/cadastre o repositório/)
     expect(parseChangeRows([{ ref: '', tasks: 'qualquer', description: '' }], repo).errors[0]).toMatch(/não reconhecida/)
+  })
+})
+
+describe('parseChangeRows com data de entrada', () => {
+  it('leva a data de cada PR, commit e task sem PR; vazio fica automático', () => {
+    const r = parseChangeRows(
+      [
+        { ref: '988', tasks: 'WW-1', description: '', added_on: '2026-12-14' },
+        { ref: '989', tasks: 'WW-1', description: '' },
+        { ref: 'c778034', tasks: 'WW-2', description: '', added_on: '2026-12-12' },
+        { ref: '', tasks: 'WW-3', description: '', added_on: '2026-12-13' },
+      ],
+      repo,
+    )
+    expect(r.errors).toEqual([])
+    expect(r.pullRequests.map((p) => [p.number, p.added_on])).toEqual([
+      [988, '2026-12-14'],
+      [989, null],
+    ])
+    expect(r.commits[0].added_on).toBe('2026-12-12')
+    expect(r.taskAddedOn).toEqual({ 'WW-3': '2026-12-13' })
+  })
+
+  it('fica com a data mais antiga quando o mesmo PR está em duas linhas', () => {
+    const r = parseChangeRows(
+      [
+        { ref: '988', tasks: 'WW-1', description: '', added_on: '2026-12-14' },
+        { ref: '988', tasks: 'WW-2', description: '', added_on: '2026-12-12' },
+      ],
+      repo,
+    )
+    expect(r.pullRequests).toHaveLength(1)
+    expect(r.pullRequests[0].added_on).toBe('2026-12-12')
+  })
+
+  it('recusa data inválida', () => {
+    const r = parseChangeRows([{ ref: '', tasks: 'WW-2', description: '', added_on: '14/12/2026' }], repo)
+    expect(r.errors).toEqual(['Linha 1: data de entrada inválida.'])
   })
 })
 

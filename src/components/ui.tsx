@@ -4,7 +4,7 @@ import { useFormStatus } from 'react-dom'
 import { Flash } from '@/components/flash'
 import { Icon } from '@/components/icons'
 import { Spinner } from '@/components/spinner'
-import { plural } from '@/lib/format'
+import { formatDate, plural } from '@/lib/format'
 import { ENVIRONMENT_LABEL, TYPE_LABEL, type DeployType, type Environment } from '@/lib/types'
 
 /**
@@ -107,6 +107,22 @@ export function MetadataBadge({ count = 1 }: { count?: number }) {
       title={`${plural(count, 'PR leva', 'PRs levam')} metadados para importar`}
     >
       Metadados{count > 1 ? ` ×${count}` : ''}
+    </span>
+  )
+}
+
+/**
+ * Etiqueta de versão que recebeu PRs, commits ou tasks depois do deploy.
+ * @param props.on Último dia em que algo entrou (AAAA-MM-DD).
+ * @returns Etiqueta "Atualizada em …".
+ */
+export function UpdatedBadge({ on }: { on: string }) {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-release-soft px-2.5 py-0.5 text-xs font-semibold text-release"
+      title={`Entrou coisa nova nesta versão depois do deploy; a última em ${formatDate(on)}`}
+    >
+      Atualizada em {formatDate(on, false)}
     </span>
   )
 }

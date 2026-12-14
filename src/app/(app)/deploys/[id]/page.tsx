@@ -3,11 +3,12 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CopyButton, CopyIconButton } from '@/components/copy-button'
 import { Flash } from '@/components/flash'
-import { EnvBadge, EnvMark, MetadataBadge, SubmitButton, TypeBadge } from '@/components/ui'
+import { EnvBadge, EnvMark, MetadataBadge, SubmitButton, TypeBadge, UpdatedBadge } from '@/components/ui'
 import { getDeploy, getMessageTemplate, type DeployDetail } from '@/lib/data'
-import { daysBetween, formatDate, formatDayHeading, plural } from '@/lib/format'
+import { daysBetween, entryTitle, formatDate, formatDayHeading, plural } from '@/lib/format'
 import { markdownToHtml, messageVars, renderTemplate, taskUrls } from '@/lib/release-message'
 import { requireContext } from '@/lib/session'
+import { versionUpdates } from '@/lib/version-updates'
 import { deleteDeploy } from '../actions'
 
 export const metadata: Metadata = { title: 'Deploy' }
@@ -45,6 +46,8 @@ export default async function DeployPage({ params, searchParams }: PageProps<'/d
   const pending = refsAll.filter((r) => !r.tasks.length && !r.no_task)
   const prod = d.environment === 'production'
   const message = renderTemplate(template, messageVars(d))
+  const updates = versionUpdates(d)
+  const lastUpdate = updates.at(-1)?.on
   const taskLinks = taskUrls(d.tasks, jira).join('\n')
 
   return (
@@ -76,6 +79,7 @@ export default async function DeployPage({ params, searchParams }: PageProps<'/d
           <EnvBadge env={d.environment} />
           <TypeBadge type={d.type} />
           {metadataPrs.length > 0 && <MetadataBadge count={metadataPrs.length} />}
+          {lastUpdate && <UpdatedBadge on={lastUpdate} />}
         </div>
 
         {ctx.canWrite && (
@@ -108,7 +112,10 @@ export default async function DeployPage({ params, searchParams }: PageProps<'/d
               <ul className="divide-y divide-line glass rounded-2xl">
                 {d.tasks.map((key) => {
                   const s = summaries.get(key)
-                  const refs = [...d.pull_requests.filter((p) => p.tasks.includes(key)), ...d.commits.filter((c) => c.tasks.includes(key))]
+                  const refs = [...d.pull_requests.filter((p) => p.tasks.includes(key)), ...d.commits.filter((c) => c.tasks.includes(key))].sort((a, b) =>
+                    a.added_on.localeCompare(b.added_on),
+                  )
+                  const on = d.task_added_on[key]
                   return (
                     <li key={key} className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -119,6 +126,7 @@ export default async function DeployPage({ params, searchParams }: PageProps<'/d
                               Jira<span className="sr-only"> (abre em nova aba)</span> ↗
                             </a>
                           )}
+                          {on && !refs.length && <EntryDate on={on} deployedOn={d.deployed_on} />}
                         </div>
                         {s && <TaskStatus s={s} />}
                       </div>
@@ -127,6 +135,7 @@ export default async function DeployPage({ params, searchParams }: PageProps<'/d
                           {refs.map((r) => (
                             <li key={'url' in r ? r.url : r.sha} className={`flex min-w-0 items-start gap-2 ${r.description ? 'basis-full' : ''}`}>
                               <RefChip item={r} />
+                              <EntryDate on={r.added_on} deployedOn={d.deployed_on} />
                               {r.description && <span className="min-w-0 break-words py-0.5 text-sm text-ink-2">{r.description}</span>}
                             </li>
                           ))}
@@ -146,6 +155,7 @@ export default async function DeployPage({ params, searchParams }: PageProps<'/d
                 {noTask.map((r) => (
                   <li key={'url' in r ? r.url : r.sha} className="flex flex-wrap items-center gap-3 px-4 py-3">
                     <RefChip item={r} />
+                    <EntryDate on={r.added_on} deployedOn={d.deployed_on} />
                     <span className="text-ink-2">{r.description}</span>
                   </li>
                 ))}
@@ -166,6 +176,34 @@ export default async function DeployPage({ params, searchParams }: PageProps<'/d
         </section>
 
         <aside className="space-y-8">
+          {updates.length > 0 && (
+            <div>
+              <h2 className="mb-1 font-semibold">Atualizações desta versão</h2>
+              <p className="mb-3 text-sm text-ink-2">O que entrou depois do deploy de {formatDate(d.deployed_on, false)}.</p>
+              <ol className="space-y-3 border-l-2 border-release/40 pl-4">
+                {updates.map((u) => (
+                  <li key={u.on}>
+                    <time dateTime={u.on} className="text-sm font-semibold text-release first-letter:uppercase">{formatDayHeading(u.on)}</time>
+                    <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                      {[...u.pullRequests, ...u.commits].map((r) => <li key={'url' in r ? r.url : r.sha}><RefChip item={r} /></li>)}
+                    </ul>
+                    {u.newTasks.length > 0 && (
+                      <p className="mt-1.5 text-sm text-ink-2">
+                        {u.newTasks.length === 1 ? 'Task nova: ' : 'Tasks novas: '}
+                        {u.newTasks.map((k, i) => (
+                          <span key={k}>
+                            {i > 0 && ', '}
+                            <Link href={`/tasks/${k}`} className="code hover:underline">{k}</Link>
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
           {metadataPrs.length > 0 && (
             <div className="rounded-2xl border border-warn/40 bg-warn-soft px-4 py-3">
               <h2 className="mb-2 font-semibold">Metadados para importar</h2>
@@ -237,6 +275,25 @@ function TaskStatus({ s }: { s: TaskSummary }) {
     <span className={`text-sm ${rework ? 'text-warn' : 'text-ink-2'}`}>
       {plural(s.staging_deploys, 'deploy', 'deploys')} em staging, ainda não foi para produção
     </span>
+  )
+}
+
+/**
+ * Dia em que o PR, commit ou task subiu; destacado quando entrou depois do deploy, discreto quando já tinha subido antes.
+ * @param props.on Data de entrada (AAAA-MM-DD).
+ * @param props.deployedOn Data do deploy.
+ * @returns Data curta.
+ */
+function EntryDate({ on, deployedOn }: { on: string; deployedOn: string }) {
+  const later = on > deployedOn
+  return (
+    <time
+      dateTime={on}
+      className={`shrink-0 whitespace-nowrap py-0.5 text-sm ${later ? 'font-medium text-release' : 'text-muted'}`}
+      title={entryTitle(on, deployedOn)}
+    >
+      {later ? `+ ${formatDate(on, false)}` : formatDate(on, false)}
+    </time>
   )
 }
 

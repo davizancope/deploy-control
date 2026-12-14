@@ -27,8 +27,16 @@ export default async function NewDeployPage({ searchParams }: PageProps<'/deploy
 
   const base = typeof sp.de === 'string' ? await getDeploy(ctx, sp.de) : null
   const promote = Boolean(base) && sp.ambiente === 'production'
-  const values = base
-    ? { ...valuesFromDeploy(base), id: '', deployed_on: todayIso(), environment: promote ? ('production' as const) : base.environment }
+  const copied = base ? valuesFromDeploy(base) : null
+  // A partir de outro deploy: cada linha mantém a data em que já subiu. Na promoção para produção, tudo sobe na data do novo deploy.
+  const values = copied
+    ? {
+        ...copied,
+        id: '',
+        deployed_on: todayIso(),
+        environment: promote ? ('production' as const) : copied.environment,
+        changes: promote ? copied.changes.map((r) => ({ ...r, added_on: '' })) : copied.changes,
+      }
     : emptyValues(typeof sp.projeto === 'string' ? sp.projeto : projects.length === 1 ? projects[0].id : '')
 
   return (

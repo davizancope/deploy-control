@@ -1,12 +1,13 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import Link from 'next/link'
-import { EnvMark, MetadataBadge, TypeBadge } from '@/components/ui'
+import { EnvMark, MetadataBadge, TypeBadge, UpdatedBadge } from '@/components/ui'
 import { listDeploys, listProjects, type DeployFilters } from '@/lib/data'
 import { formatDayHeading, plural } from '@/lib/format'
 import { DEPLOY_REFS_COOKIE, DEPLOY_REFS_HIDDEN } from '@/lib/prefs'
 import { requireContext } from '@/lib/session'
 import type { DeployType, Environment } from '@/lib/types'
+import { lastUpdateOn } from '@/lib/version-updates'
 import { DeployFilterBar } from './filter-bar'
 import { CardRefs } from './card-refs'
 import { DeployRefsToggle } from './refs-toggle'
@@ -83,32 +84,36 @@ export default async function DeploysPage({ searchParams }: PageProps<'/deploys'
                   <span>{plural(list.length, 'deploy', 'deploys')}</span>
                 </h2>
                 <ol className="divide-y divide-line overflow-hidden glass rounded-2xl">
-                  {list.map((d) => (
-                    <li key={d.id} className="relative hover:bg-sunken">
-                      <Link
-                        href={`/deploys/${d.id}`}
-                        className="grid grid-cols-[20px_1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 after:absolute after:inset-0 sm:grid-cols-[20px_minmax(0,2.2fr)_minmax(0,1fr)_110px_120px]"
-                      >
-                        <span className={`col-start-1 row-start-1 sm:col-start-auto sm:row-start-auto ${d.environment === 'production' ? 'text-production' : 'text-staging'}`} title={d.environment === 'production' ? 'Produção' : 'Staging'}>
-                          <EnvMark env={d.environment} />
-                          <span className="sr-only">{d.environment === 'production' ? 'Produção' : 'Staging'}</span>
-                        </span>
-                        <span className="col-start-2 row-start-1 min-w-0 sm:col-start-auto sm:row-start-auto">
-                          <span className="flex min-w-0 items-center gap-2">
-                            <span className="code truncate font-medium">{d.code_version}</span>
-                            {d.metadata_pr_count > 0 && <MetadataBadge count={d.metadata_pr_count} />}
+                  {list.map((d) => {
+                    const updatedOn = lastUpdateOn(d.deployed_on, [...Object.values(d.task_added_on), ...d.pull_requests.map((p) => p.added_on)])
+                    return (
+                      <li key={d.id} className="relative hover:bg-sunken">
+                        <Link
+                          href={`/deploys/${d.id}`}
+                          className="grid grid-cols-[20px_1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 after:absolute after:inset-0 sm:grid-cols-[20px_minmax(0,2.2fr)_minmax(0,1fr)_110px_120px]"
+                        >
+                          <span className={`col-start-1 row-start-1 sm:col-start-auto sm:row-start-auto ${d.environment === 'production' ? 'text-production' : 'text-staging'}`} title={d.environment === 'production' ? 'Produção' : 'Staging'}>
+                            <EnvMark env={d.environment} />
+                            <span className="sr-only">{d.environment === 'production' ? 'Produção' : 'Staging'}</span>
                           </span>
-                          <span className="code block truncate text-sm text-muted">{d.branch ?? '—'}</span>
-                        </span>
-                        <span className="col-start-2 row-start-2 min-w-0 truncate text-sm text-ink-2 sm:col-start-auto sm:row-start-auto">{d.project_name}{d.sprint ? `, sprint ${d.sprint}` : ''}</span>
-                        <span className="col-start-3 row-start-1 justify-self-end sm:col-start-auto sm:row-start-auto sm:justify-self-start"><TypeBadge type={d.type} /></span>
-                        <span className="col-start-3 row-start-2 justify-self-end text-sm text-muted sm:col-start-auto sm:row-start-auto">
-                          {plural(d.tasks.length, 'task', 'tasks')}, {d.pull_requests.length} PR
-                        </span>
-                      </Link>
-                      <CardRefs deploy={d} />
-                    </li>
-                  ))}
+                          <span className="col-start-2 row-start-1 min-w-0 sm:col-start-auto sm:row-start-auto">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="code truncate font-medium">{d.code_version}</span>
+                              {d.metadata_pr_count > 0 && <MetadataBadge count={d.metadata_pr_count} />}
+                              {updatedOn && <UpdatedBadge on={updatedOn} />}
+                            </span>
+                            <span className="code block truncate text-sm text-muted">{d.branch ?? '—'}</span>
+                          </span>
+                          <span className="col-start-2 row-start-2 min-w-0 truncate text-sm text-ink-2 sm:col-start-auto sm:row-start-auto">{d.project_name}{d.sprint ? `, sprint ${d.sprint}` : ''}</span>
+                          <span className="col-start-3 row-start-1 justify-self-end sm:col-start-auto sm:row-start-auto sm:justify-self-start"><TypeBadge type={d.type} /></span>
+                          <span className="col-start-3 row-start-2 justify-self-end text-sm text-muted sm:col-start-auto sm:row-start-auto">
+                            {plural(d.tasks.length, 'task', 'tasks')}, {d.pull_requests.length} PR
+                          </span>
+                        </Link>
+                        <CardRefs deploy={d} />
+                      </li>
+                    )
+                  })}
                 </ol>
               </section>
             ))}

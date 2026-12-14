@@ -25,6 +25,8 @@ export type DeployListItem = {
   sprint: string | null
   type: DeployType
   tasks: string[]
+  /** Data em que cada task entrou no deploy (AAAA-MM-DD). */
+  task_added_on: Record<string, string>
   pull_requests: RefPr[]
   /** Quantos PRs do deploy levam metadados para importar. */
   metadata_pr_count: number
@@ -47,8 +49,10 @@ export type DeployDetail = {
   updated_at: string
   created_by: string | null
   tasks: string[]
-  pull_requests: Array<LinkedPr & PrMetadata & { id: string }>
-  commits: Array<LinkedCommit & { id: string }>
+  /** Data em que cada task entrou no deploy (AAAA-MM-DD). */
+  task_added_on: Record<string, string>
+  pull_requests: Array<LinkedPr & PrMetadata & { id: string; added_on: string }>
+  commits: Array<LinkedCommit & { id: string; added_on: string }>
   project: Project
   author: string | null
 }
@@ -110,7 +114,7 @@ export async function listDeploys(ctx: AppContext, f: DeployFilters): Promise<{ 
   let query = ctx.supabase
     .from('deployments')
     .select(
-      'id, project_id, code_version, branch, environment, deployed_on, sprint, type, projects!inner(name), deployment_tasks(task_key), deployment_pull_requests(has_metadata_import, pull_requests(id, url, number, description, no_task, pull_request_tasks(task_key)))',
+      'id, project_id, code_version, branch, environment, deployed_on, sprint, type, projects!inner(name), deployment_tasks(task_key, added_on), deployment_pull_requests(has_metadata_import, added_on, pull_requests(id, url, number, description, no_task, pull_request_tasks(task_key)))',
     )
     .eq('org_id', ctx.org.id)
     .eq('projects.archived', false)
@@ -138,18 +142,21 @@ export async function listDeploys(ctx: AppContext, f: DeployFilters): Promise<{ 
   const { data, error } = await query
   if (error) throw new Error(`Erro ao carregar deploys: ${error.message}`)
   const rows = (data ?? []) as unknown as Array<
-    Omit<DeployListItem, 'project_name' | 'tasks' | 'pull_requests' | 'metadata_pr_count'> & {
+    Omit<DeployListItem, 'project_name' | 'tasks' | 'task_added_on' | 'pull_requests' | 'metadata_pr_count'> & {
       projects: { name: string } | null
-      deployment_tasks: { task_key: string }[]
-      deployment_pull_requests: Array<{ has_metadata_import: boolean; pull_requests: (Omit<RefPr, 'tasks'> & { pull_request_tasks: { task_key: string }[] }) | null }>
+      deployment_tasks: { task_key: string; added_on: string }[]
+      deployment_pull_requests: Array<{ has_metadata_import: boolean; added_on: string; pull_requests: (Omit<RefPr, 'tasks'> & { pull_request_tasks: { task_key: string }[] }) | null }>
     }
   >
   const items = rows.slice(0, PAGE_SIZE).map(({ projects, deployment_tasks, deployment_pull_requests, ...d }) => ({
     ...d,
     project_name: projects?.name ?? '—',
     tasks: (deployment_tasks ?? []).map((t) => t.task_key).sort(compareTaskKeys),
+    task_added_on: Object.fromEntries((deployment_tasks ?? []).map((t) => [t.task_key, t.added_on])),
     pull_requests: (deployment_pull_requests ?? [])
-      .flatMap(({ pull_requests: p }) => (p ? [{ id: p.id, url: p.url, number: p.number, description: p.description, no_task: p.no_task, tasks: p.pull_request_tasks.map((t) => t.task_key).sort(compareTaskKeys) }] : []))
+      .flatMap(({ pull_requests: p, added_on }) =>
+        p ? [{ id: p.id, url: p.url, number: p.number, description: p.description, no_task: p.no_task, tasks: p.pull_request_tasks.map((t) => t.task_key).sort(compareTaskKeys), added_on }] : [],
+      )
       .sort((a, b) => (a.number ?? 0) - (b.number ?? 0)),
     metadata_pr_count: (deployment_pull_requests ?? []).filter((l) => l.has_metadata_import).length,
   }))
@@ -181,9 +188,9 @@ export async function getDeploy(ctx: AppContext, id: string): Promise<DeployDeta
       `id, project_id, code_version, branch, environment, deployed_on, sprint, type, source_branch, merged_branches, notes,
        import_batch_id, created_at, updated_at, created_by,
        projects(id, name, jira_base_url, jira_project_prefix, repo_url, archived),
-       deployment_tasks(task_key),
-       deployment_pull_requests(has_metadata_import, metadata_import_path, pull_requests(id, url, number, description, no_task, pull_request_tasks(task_key))),
-       deployment_commits(cherry_pick, commits(id, sha, description, no_task, commit_tasks(task_key)))`,
+       deployment_tasks(task_key, added_on),
+       deployment_pull_requests(has_metadata_import, metadata_import_path, added_on, pull_requests(id, url, number, description, no_task, pull_request_tasks(task_key))),
+       deployment_commits(cherry_pick, added_on, commits(id, sha, description, no_task, commit_tasks(task_key)))`,
     )
     .eq('org_id', ctx.org.id)
     .eq('id', id)
@@ -191,16 +198,18 @@ export async function getDeploy(ctx: AppContext, id: string): Promise<DeployDeta
   if (error) throw new Error(`Erro ao carregar o deploy: ${error.message}`)
   if (!data) return null
 
-  const d = data as unknown as Omit<DeployDetail, 'tasks' | 'pull_requests' | 'commits' | 'project' | 'author'> & {
+  const d = data as unknown as Omit<DeployDetail, 'tasks' | 'task_added_on' | 'pull_requests' | 'commits' | 'project' | 'author'> & {
     projects: Project
-    deployment_tasks: { task_key: string }[]
+    deployment_tasks: { task_key: string; added_on: string }[]
     deployment_pull_requests: Array<{
       has_metadata_import: boolean
       metadata_import_path: string | null
+      added_on: string
       pull_requests: { id: string; url: string; number: number | null; description: string | null; no_task: boolean; pull_request_tasks: { task_key: string }[] }
     }>
     deployment_commits: Array<{
       cherry_pick: boolean
+      added_on: string
       commits: { id: string; sha: string; description: string | null; no_task: boolean; commit_tasks: { task_key: string }[] }
     }>
   }
@@ -216,10 +225,12 @@ export async function getDeploy(ctx: AppContext, id: string): Promise<DeployDeta
     ...rest,
     project: projects,
     tasks: deployment_tasks.map((t) => t.task_key).sort(compareTaskKeys),
+    task_added_on: Object.fromEntries(deployment_tasks.map((t) => [t.task_key, t.added_on])),
     pull_requests: deployment_pull_requests
-      .map(({ pull_requests: p, has_metadata_import, metadata_import_path }) => ({
+      .map(({ pull_requests: p, has_metadata_import, metadata_import_path, added_on }) => ({
         has_metadata_import,
         metadata_import_path,
+        added_on,
         id: p.id,
         url: p.url,
         number: p.number,
@@ -228,10 +239,11 @@ export async function getDeploy(ctx: AppContext, id: string): Promise<DeployDeta
         tasks: p.pull_request_tasks.map((t) => t.task_key).sort(compareTaskKeys),
       }))
       .sort((a, b) => (a.number ?? 0) - (b.number ?? 0)),
-    commits: deployment_commits.map(({ cherry_pick, commits: c }) => ({
+    commits: deployment_commits.map(({ cherry_pick, added_on, commits: c }) => ({
       id: c.id,
       sha: c.sha,
       cherry_pick,
+      added_on,
       description: c.description,
       no_task: c.no_task,
       tasks: c.commit_tasks.map((t) => t.task_key).sort(compareTaskKeys),
